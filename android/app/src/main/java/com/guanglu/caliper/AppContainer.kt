@@ -24,6 +24,7 @@ import com.guanglu.caliper.core.bluetooth.channel.ChannelEvent
 import com.guanglu.caliper.core.bluetooth.channel.ChannelManager
 import com.guanglu.caliper.core.bluetooth.device.CaliperCommand
 import com.guanglu.caliper.core.database.AppDatabase
+import com.guanglu.caliper.core.database.entity.Device
 import com.guanglu.caliper.core.datastore.SettingsRepository
 import com.guanglu.caliper.core.model.BEEP_COOLDOWN_MS
 import com.guanglu.caliper.core.model.BT_STATE_OFF
@@ -37,6 +38,7 @@ import com.guanglu.caliper.core.model.MAX_RECOVERY_TICKS
 import com.guanglu.caliper.core.model.NamVerification
 import com.guanglu.caliper.core.model.RECOVERY_INTERVAL_MS
 import com.guanglu.caliper.core.model.RecoveryDecision
+import com.guanglu.caliper.core.model.autoDeviceName
 import com.guanglu.caliper.core.model.bluetoothRecoveryAction
 import com.guanglu.caliper.core.model.deviceDisplayName
 import com.guanglu.caliper.core.model.namQueryFailureMessage
@@ -53,9 +55,13 @@ import com.guanglu.caliper.core.usecase.BatchUseCase
 import com.guanglu.caliper.core.usecase.CaptureMeasurementsUseCase
 import com.guanglu.caliper.core.usecase.DeviceConfigUseCase
 import com.guanglu.caliper.core.usecase.DiagnosticsUseCase
+import com.guanglu.caliper.core.usecase.deviceNameMap
 import com.guanglu.caliper.core.usecase.HidKeyboardInputUseCase
 import com.guanglu.caliper.core.usecase.ImportExportUseCases
+import java.util.LinkedHashMap
+import java.util.Timer
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.schedule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,6 +79,19 @@ import kotlinx.coroutines.launch
 data class KnownDevice(val mac: String, val name: String, val lastConnectedAt: Long)
 
 /**
+ * 设备实体到连接页摘要的映射；显示名统一走 deviceDisplayName，保证 customName 改名在各读取点一致。
+ *
+ * @author AI-Generated
+ */
+internal fun knownDeviceSummaries(devices: List<Device>): List<KnownDevice> = devices.map { device ->
+    KnownDevice(
+        mac = device.mac,
+        name = deviceDisplayName(device.name, device.customName, device.mac),
+        lastConnectedAt = device.lastConnectedAt
+    )
+}
+
+/**
  * 手工依赖组装，向 ui/ 提供 usecase 与通道门面。
  *
  * @author AI-Generated
@@ -88,9 +107,16 @@ class AppContainer(context: Context) {
 
     private val transport = BlessedTransport(
         context,
-        onDiagnostic = { diagnostics.log(it) }
+        onDiagnostic = { diagnostics.log(it) },
+        // 连接前停扫描的语义不变；连接成功后按设置恢复扫描，避免自动补连永久失效。
+        shouldResumeScan = { settings.autoConnect }
     )
-    private val commandQueue = CommandQueue { mac, bytes -> transport.write(mac, bytes) }
+    private val commandTimer = Timer("cmd-watchdog", true)
+    private val commandQueue = CommandQueue(
+        clock = { System.currentTimeMillis() },
+        schedule = { delayMs, task -> commandTimer.schedule(delayMs) { task() } },
+        write = { mac, bytes -> transport.write(mac, bytes) }
+    )
 
     val capture = CaptureMeasurementsUseCase(
         dao = database.measurementDao(),
@@ -229,6 +255,8 @@ class AppContainer(context: Context) {
             var stopped = false
             var attempts = 0
             synchronized(reconnectLock) {
+                // 同一 MAC 已有待执行任务时不重复入队，防止快速开关蓝牙导致预算虚高。
+                if (pendingReconnects.containsKey(mac)) return@synchronized
                 attempts = reconnectAttempts[mac] ?: 0
                 if (shouldAutoReconnect(
                         settings.autoConnect, mac, reason, online, pending, known, attempts
@@ -273,12 +301,15 @@ class AppContainer(context: Context) {
 
     /** 已登记卡尺摘要；连接页据此常驻显示，即使本轮未扫描到也可见。 */
     suspend fun knownDevices(): List<KnownDevice> =
-        deviceConfig.recentDevices(ChannelPalette.MAX_CHANNELS).map { device ->
-            KnownDevice(
-                mac = device.mac,
-                name = deviceDisplayName(device.name, device.customName, device.mac),
-                lastConnectedAt = device.lastConnectedAt
-            )
+        knownDeviceSummaries(deviceConfig.recentDevices(ChannelPalette.MAX_CHANNELS))
+
+    /**
+     * 已登记卡尺摘要流；Room 观察驱动，改名落库后自动重新发射。
+     * 连接页订阅本流即可在新名写入后立即刷新，避免一次性快照停留在旧名。
+     */
+    fun knownDevicesFlow(): Flow<List<KnownDevice>> =
+        database.deviceDao().observeRecent(ChannelPalette.MAX_CHANNELS).map { devices ->
+            knownDeviceSummaries(devices)
         }
 
     /** 刷新已登记 MAC 缓存；连接成功会立即追加，避免重启扫描时查库滞后。 */
@@ -331,8 +362,7 @@ class AppContainer(context: Context) {
 
     /** 监听系统蓝牙开关；关闭再打开时清零重连预算并启动有限次补连。 */
     private fun registerBluetoothWatcher() {
-        val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-        bluetoothState = if (adapter?.isEnabled == true) BT_STATE_ON else BT_STATE_OFF
+        bluetoothState = readBluetoothState()
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
         val sticky = ContextCompat.registerReceiver(
             appContext, bluetoothReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
@@ -340,19 +370,43 @@ class AppContainer(context: Context) {
         diagnostics.log("BT_WATCHER_REGISTERED state=$bluetoothState sticky=${sticky != null}")
     }
 
+    /**
+     * 授权成功后重新读取真实蓝牙状态并启动补连。
+     * 首次冷启动时 isEnabled 受 BLUETOOTH_CONNECT 保护，未授权必须安全降级而非崩溃。
+     */
+    fun refreshBluetoothState() {
+        val refreshed = readBluetoothState()
+        val previous = bluetoothState
+        bluetoothState = refreshed
+        if (refreshed != previous) {
+            onBluetoothStateChanged(previous, refreshed)
+        } else {
+            diagnostics.log("BT_STATE_REFRESHED state=$refreshed")
+        }
+    }
+
+    private fun readBluetoothState(): Int {
+        val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        return try {
+            if (adapter?.isEnabled == true) BT_STATE_ON else BT_STATE_OFF
+        } catch (error: SecurityException) {
+            diagnostics.log("BT_STATE_PERMISSION_PENDING ${error.javaClass.simpleName}")
+            BT_STATE_OFF
+        }
+    }
+
     private fun onBluetoothStateChanged(previous: Int, current: Int) {
         diagnostics.log("BT_STATE $previous -> $current")
         when (bluetoothRecoveryAction(previous, current)) {
             BluetoothRecoveryAction.RECOVER -> {
-                synchronized(reconnectLock) {
-                    reconnectAttempts.clear()
-                    reconnectStopped.clear()
-                }
+                // 清除上一轮所有待执行重连，避免与新恢复周期叠加出重复任务。
+                cancelAllReconnects()
                 lastAutoConnectMs = 0L
                 startRecoveryCycle()
                 diagnostics.log("BT_RECOVER_SILENT")
             }
             BluetoothRecoveryAction.SUSPEND -> {
+                cancelAllReconnects()
                 stopRecoveryCycle()
                 diagnostics.log("BT_OFF_SILENT")
             }
@@ -409,7 +463,13 @@ class AppContainer(context: Context) {
         }
         val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         if (adapter == null) return "本机无蓝牙适配器，无法扫描卡尺"
-        if (!adapter.isEnabled) return "蓝牙未开启：请先在系统设置打开蓝牙"
+        val enabled = try {
+            adapter.isEnabled
+        } catch (error: SecurityException) {
+            diagnostics.log("BT_READY_PERMISSION_PENDING ${error.javaClass.simpleName}")
+            return "蓝牙权限未授予：请点『去系统设置』开启附近设备权限后重试"
+        }
+        if (!enabled) return "蓝牙未开启：请先在系统设置打开蓝牙"
         if (Build.VERSION.SDK_INT < 31) {
             val locator = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             if (locator != null && !LocationManagerCompat.isLocationEnabled(locator)) {
@@ -479,11 +539,7 @@ class AppContainer(context: Context) {
 
     /** MAC 到设备显示名；自定义名优先、登记名其次、缺登记时按 MAC 尾 4 位兜底。 */
     fun deviceNames(): Flow<Map<String, String>> =
-        database.deviceDao().observeAll().map { devices ->
-            devices.associate { device ->
-                device.mac to deviceDisplayName(device.name, device.customName, device.mac)
-            }
-        }
+        database.deviceDao().observeAll().map { devices -> deviceNameMap(devices) }
 
     /** 卡尺真实广播名回读流；设置页订阅后回填输入框，不携带本地登记名。 */
     fun deviceNameReports(): Flow<DeviceNameReport> = nameReports.asSharedFlow()
@@ -567,6 +623,7 @@ class AppContainer(context: Context) {
         eventThrottle.clear()
         pendingNamTargets.clear()
         channelManager.close()
+        commandTimer.cancel()
         capture.close()
         overLimitBeep.close()
     }
@@ -577,7 +634,7 @@ class AppContainer(context: Context) {
                 resetReconnect(event.mac)
                 knownMacs = knownMacs + event.mac.trim().uppercase()
                 settings.lastMac = event.mac
-                deviceConfig.registerConnected(event.mac, "GL-BLE#${event.mac.takeLast(4)}", event.channelNo)
+                deviceConfig.registerConnected(event.mac, autoDeviceName(event.mac), event.channelNo)
                 uiEvent("CH${event.channelNo} 已连接 ${event.mac}")
             }
             is ChannelEvent.Disconnected -> {
@@ -703,9 +760,14 @@ internal fun shouldAutoConnectNow(
  */
 internal class UiEventThrottle(
     private val windowMs: Long = 1_500L,
+    private val maxEntries: Int = 128,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
-    private val lastAt = HashMap<String, Long>()
+    /** 访问顺序 LRU：key 含 MAC，长期运行也不会无界增长。 */
+    private val lastAt = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+            size > maxEntries
+    }
 
     @Synchronized
     fun allow(key: String): Boolean {

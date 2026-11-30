@@ -24,7 +24,8 @@ import java.util.concurrent.ConcurrentHashMap
 class BlessedTransport(
     context: Context,
     private val namePrefix: String = GuangluCaliperHandler.NAME_PREFIX,
-    private val onDiagnostic: (String) -> Unit = {}
+    private val onDiagnostic: (String) -> Unit = {},
+    private val shouldResumeScan: () -> Boolean = { false }
 ) : BleTransport {
 
     private val appContext = context.applicationContext
@@ -36,7 +37,11 @@ class BlessedTransport(
     @Volatile
     private var onDevice: (ScannedDevice) -> Unit = {}
 
-    private val centralCallback = object : BluetoothCentralManagerCallback() {
+    /** 连接前暂停扫描；连接成功后按策略恢复，避免"重新广播自动连接"永久失效。 */
+    @Volatile
+    private var scanPausedByConnect = false
+
+    private val centralCallback: BluetoothCentralManagerCallback = object : BluetoothCentralManagerCallback() {
         override fun onDiscoveredPeripheral(peripheral: BluetoothPeripheral, scanResult: ScanResult) {
             val cachedName = peripheral.name
             val advertisedName = scanResult.scanRecord?.deviceName
@@ -59,6 +64,13 @@ class BlessedTransport(
         override fun onConnectedPeripheral(peripheral: BluetoothPeripheral) {
             peripherals[peripheral.address] = peripheral
             onDiagnostic("CONNECT_OK ${peripheral.address}")
+            if (scanPausedByConnect) {
+                scanPausedByConnect = false
+                if (shouldResumeScan()) {
+                    onDiagnostic("SCAN_RESUME_AFTER_CONNECT ${peripheral.address}")
+                    central.scanForPeripherals()
+                }
+            }
         }
 
         override fun onConnectionFailed(peripheral: BluetoothPeripheral, status: HciStatus) {
@@ -132,18 +144,21 @@ class BlessedTransport(
     override fun startScan(onDevice: (ScannedDevice) -> Unit) {
         seenInScan.clear()
         this.onDevice = onDevice
+        scanPausedByConnect = false
         onDiagnostic("SCAN_START")
         central.scanForPeripherals()
     }
 
     override fun stopScan() {
         central.stopScan()
+        scanPausedByConnect = false
         onDiagnostic("SCAN_STOP")
     }
 
     override fun connect(mac: String, callback: BleConnectionCallback) {
-        // 连接前停止扫描
+        // 连接前停止扫描；成功后由 onConnectedPeripheral 按策略恢复。
         central.stopScan()
+        scanPausedByConnect = true
         onDiagnostic("CONNECT_REQ $mac")
         callbacks[mac] = callback
         val peripheral = central.getPeripheral(mac)

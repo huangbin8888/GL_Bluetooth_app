@@ -126,7 +126,7 @@
   function shouldDrop(prev, cur, maxDeltaUm, maxMs) {
     if (!prev || prev.ch !== cur.ch) return false;
     if (Math.abs(cur.value_um - prev.value_um) > (maxDeltaUm == null ? 10 : maxDeltaUm)) return false;
-    if ((cur.ts - prev.ts) > (maxMs == null ? 300 : maxMs)) return false;
+    if (Math.abs(cur.ts - prev.ts) > (maxMs == null ? 300 : maxMs)) return false;
     return true;
   }
 

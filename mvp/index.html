@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>蓝牙卡尺测量数据助手 · 可运行 MVP v1.1</title>
+<title>蓝牙卡尺测量数据助手 · 可运行 MVP v1.2</title>
 <style>
 :root{
   --bg:#F3F5F9; --card:#FFFFFF; --line:#E2E7F0; --text:#16202F; --sub:#6B778C;
@@ -29,9 +29,14 @@ button{cursor:pointer}
 .topbar .spacer{flex:1}
 .topbar .tip{font-size:12px;color:var(--sub)}
 
-.layout{display:grid;grid-template-columns:220px minmax(430px,1fr) 280px;gap:20px;
-  padding:20px;max-width:1440px;margin:0 auto;align-items:start}
+.layout{display:grid;grid-template-columns:210px minmax(520px,1fr) 300px;gap:18px;
+  padding:20px;max-width:1600px;margin:0 auto;align-items:start}
 .panel{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+
+/* 右侧常驻操作台：接管原说明栏位置 */
+.control-dock{padding:14px;position:sticky;top:136px;display:flex;flex-direction:column;gap:0}
+.control-dock .btn.block{width:100%}
+.control-dock .demo-box{margin-top:12px}
 
 .sidebar{padding:14px;position:sticky;top:78px}
 .side-title{font-size:11px;letter-spacing:1px;color:var(--sub);font-weight:700;margin:2px 6px 10px}
@@ -52,34 +57,21 @@ button{cursor:pointer}
 .tool-btn.on{background:var(--primary);color:#fff;border-color:var(--primary)}
 .stage-hint{font-size:12px;color:var(--sub)}
 
-.phone-wrap{display:flex;justify-content:center}
-.phone{width:372px;height:764px;background:#fff;border:9px solid #1C2533;border-radius:30px;
-  box-shadow:0 18px 44px rgba(22,32,47,.20);display:flex;flex-direction:column;overflow:hidden;flex:none}
-.statusbar{height:30px;background:#fff;display:flex;align-items:center;justify-content:space-between;
-  padding:0 16px;font-size:11px;font-weight:650;color:#3C4759;flex:none}
-.status-right{display:flex;align-items:center;gap:6px}
-.sig{display:flex;align-items:flex-end;gap:1.5px;height:10px}
-.sig i{width:3px;background:#3C4759;border-radius:1px;display:block}
-.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:8px}.sig i:nth-child(4){height:10px}
-.batt{width:18px;height:9px;border:1.4px solid #3C4759;border-radius:2px;position:relative}
-.batt:after{content:"";position:absolute;right:-3px;top:2px;width:2px;height:3px;background:#3C4759;border-radius:0 1px 1px 0}
-.batt i{display:block;height:100%;width:78%;background:#3C4759}
-.appbar{height:54px;background:var(--primary);color:#fff;display:flex;align-items:center;gap:10px;
-  padding:0 14px;flex:none}
-.appbar .back{width:26px;height:26px;border:0;background:transparent;color:#fff;font-size:20px;line-height:1}
-.appbar .title{font-size:16px;font-weight:650;flex:1}
-.appbar .ic{font-size:12px;background:rgba(255,255,255,.18);padding:5px 8px;border-radius:6px;font-weight:600}
-.viewport{flex:1;overflow-y:auto;background:var(--bg);padding:12px}
-.viewport::-webkit-scrollbar{width:5px}.viewport::-webkit-scrollbar-thumb{background:#C9D2E0;border-radius:4px}
+/* ===== 桌面工作台：主面板（原手机外壳已移除） ===== */
+.phone-wrap{display:block;width:100%}
+.phone{width:100%;min-height:calc(100vh - 172px);background:#fff;border:1px solid var(--line);
+  border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+/* 手机专属部件：状态栏 / 底部 tab / home 指示条 —— 桌面端隐藏 */
+.statusbar,.tabbar,.navbar,.status-right,.sig,.sig i,.batt,.batt i,.tab,.tab .dot{display:none}
+.appbar{min-height:52px;background:#fff;color:var(--text);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:12px;padding:0 18px;flex:none}
+.appbar .back{width:28px;height:28px;border:1px solid var(--line);background:#fff;color:var(--text);
+  border-radius:8px;font-size:18px;line-height:1}
+.appbar .title{font-size:16px;font-weight:700;flex:1}
+.appbar .ic{font-size:12px;background:var(--primary-soft);color:var(--primary);
+  padding:5px 10px;border-radius:7px;font-weight:650}
+.viewport{flex:1;overflow:visible;background:var(--bg);padding:18px 20px}
 .screen{display:none}.screen.active{display:block}
-.tabbar{height:56px;background:#fff;border-top:1px solid var(--line);display:flex;flex:none}
-.tab{flex:1;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;
-  justify-content:center;gap:3px;font-size:10.5px;color:var(--sub)}
-.tab .dot{width:18px;height:18px;border-radius:5px;border:2px solid currentColor;opacity:.55}
-.tab.active{color:var(--primary);font-weight:700}
-.tab.active .dot{background:var(--primary);border-color:var(--primary);opacity:1}
-.navbar{height:20px;background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
-.navbar i{width:96px;height:4px;background:#C8CFDA;border-radius:4px}
 
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
   padding:12px;margin-bottom:10px;box-shadow:var(--shadow)}
@@ -165,17 +157,21 @@ button{cursor:pointer}
   font-family:ui-monospace,Consolas,monospace;font-size:11.5px;margin-bottom:6px;word-break:break-all}
 
 /* v0.2 新增：实时检测两列表格 + 多通道色标 */
-.live-table{width:100%;border-collapse:collapse;background:#fff;font-size:12.5px}
-.live-table th{text-align:left;color:var(--sub);font-weight:650;font-size:11px;padding:7px 9px;
+.live-table{width:100%;border-collapse:collapse;background:#fff;font-size:15px}
+.live-table th{text-align:left;color:var(--sub);font-weight:650;font-size:12.5px;padding:11px 14px;
   border-bottom:1px solid var(--line);background:#FAFBFD}
-.live-table td{padding:8px 9px;border-bottom:1px solid #F0F3F8}
+.live-table td{padding:13px 14px;border-bottom:1px solid #F0F3F8}
 .live-table tbody tr{cursor:pointer}
 .live-table tbody tr:hover td{background:#F5F8FF}
-.live-table td.t{color:var(--sub);font-family:ui-monospace,Consolas,monospace;font-size:11.5px;
-  white-space:nowrap;width:40%;border-left:3px solid var(--ok)}
+.live-table td.t{color:var(--sub);font-family:ui-monospace,Consolas,monospace;font-size:14px;
+  white-space:nowrap;width:40%;border-left:4px solid var(--ok)}
 .live-table tr.bad td.t{border-left-color:var(--bad)}
-.live-table td.v{text-align:right;font-family:ui-monospace,Consolas,monospace;font-size:15px;font-weight:700}
+.live-table td.v{text-align:right;font-family:ui-monospace,Consolas,monospace;font-size:21px;font-weight:700}
 .live-table tr.bad td.v{color:var(--bad)}
+/* 实时检测表格容器加高：来帧区更大，便于查看 */
+.live-table-wrap{min-height:460px;display:flex;flex-direction:column}
+.live-table-wrap .live-table{flex:1}
+.live-table-wrap .tbl-foot{margin-top:auto}
 .ch-mark{display:inline-flex;align-items:center;border-radius:4px;padding:2px 5px;margin-right:7px;
   vertical-align:middle;color:#fff;font-size:9.5px;font-weight:700;font-family:inherit}
 .ch-strip{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:9px}
@@ -199,7 +195,7 @@ button{cursor:pointer}
 .ch-legend{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
 .ch-legend span{font-size:9.5px;font-weight:700;color:#fff;border-radius:4px;padding:3px 6px}
 
-.notes{padding:16px;position:sticky;top:78px}
+.notes{display:none} /* 需求：右侧说明栏不体现；DOM 保留避免 renderNotes 空引用 */
 .notes h2{font-size:14px;margin:0 0 4px}
 .notes .np{font-size:11px;color:var(--sub);margin-bottom:14px}
 .notes h3{font-size:11px;letter-spacing:.6px;color:var(--sub);margin:16px 0 7px}
@@ -211,7 +207,8 @@ button{cursor:pointer}
 
 .overview{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:16px;justify-items:start}
 .mini-wrap{width:168px;height:346px;overflow:hidden;border-radius:12px;position:relative}
-.mini-phone{transform:scale(.44);transform-origin:top left;pointer-events:none}
+.mini-phone{width:372px;min-height:0;height:764px;transform:scale(.44);transform-origin:top left;
+  pointer-events:none;border-radius:0;box-shadow:none;overflow:hidden}
 .mini-label{position:absolute;left:0;bottom:0;right:0;background:rgba(22,32,47,.86);color:#fff;
   font-size:11px;font-weight:650;padding:6px 9px;z-index:2}
 
@@ -225,9 +222,10 @@ button{cursor:pointer}
 .modal h3{margin:0 0 6px;font-size:15px}
 .modal p{margin:0 0 12px;font-size:12px;color:var(--sub);line-height:1.6}
 .modal input{width:100%;height:40px;border:1px solid var(--line);border-radius:9px;padding:0 10px;margin-bottom:12px}
-@media(max-width:1180px){.layout{grid-template-columns:200px 1fr}.notes{display:none}}
+@media(max-width:1180px){.layout{grid-template-columns:200px 1fr}
+  .control-dock{position:static;grid-column:2;margin-top:14px}}
 @media(max-width:820px){.layout{grid-template-columns:1fr;padding:12px}.sidebar{position:static;order:2}
-  .stage{order:1}.topbar .tip{display:none}}
+  .stage{order:1}.control-dock{order:3;grid-column:1;margin-top:0}.topbar .tip{display:none}}
 
 /* MVP additive styles */
 .runtime-bar{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:9px 18px;
@@ -235,16 +233,139 @@ button{cursor:pointer}
 .runtime-bar b{color:#fff}
 .runtime-bar .rb-hint{margin-left:auto;color:#8FA6C4}
 .runtime-bar span{white-space:nowrap}
+
+/* 链路模式标识（BLE / HID / 演示） */
+.link-chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px;
+  font-size:12px;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.link-chip.ble{background:var(--ok-soft);color:var(--ok);border-color:#BFE6CE}
+.link-chip.hid{background:var(--primary-soft);color:var(--primary);border-color:#BFD6F9}
+.link-chip.demo{background:var(--warn-soft);color:#A45F06;border-color:#F5D9AE}
+.link-chip .dot{width:7px;height:7px}
+
+/* P2 HID 键盘录入卡 */
+.hid-card{border:1px solid #BFD6F9;background:linear-gradient(180deg,#FBFDFF,#F4F8FF)}
+.hid-input{width:100%;height:50px;border:2px solid var(--primary);border-radius:10px;padding:0 12px;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:22px;font-weight:700;
+  background:#fff;color:var(--text);letter-spacing:.5px}
+.hid-input:focus{outline:none;border-color:#0F57C4;box-shadow:0 0 0 3px rgba(22,104,227,.14)}
+.hid-input::placeholder{font-size:13px;font-weight:400;color:#9AA7BA;letter-spacing:0}
+.hid-card select{height:30px;border:1px solid var(--line);border-radius:7px;padding:0 6px;background:#fff;font-size:12px}
+
+/* ===== 桌面软件外壳：标题栏 / 菜单栏 / 图标侧栏 / 底部状态栏 ===== */
+html,body{padding-bottom:46px}
+.app-header{position:sticky;top:0;z-index:30}
+.titlebar{height:40px;background:#1F2B3D;color:#DCE6F5;display:flex;align-items:center;
+  gap:10px;padding:0 12px;user-select:none}
+.titlebar .tb-logo{width:20px;height:20px;border-radius:5px;background:var(--primary);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex:none}
+.titlebar .tb-name{font-size:12.5px;font-weight:650;letter-spacing:.2px;white-space:nowrap}
+.titlebar .tb-ver{font-size:10px;color:#9FB2CC;border:1px solid #3C4C64;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.titlebar .tb-spacer{flex:1}
+.titlebar .winctl{display:flex;height:100%}
+.titlebar .winctl button{width:42px;height:100%;border:0;background:transparent;color:#B9C8DD;
+  font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center}
+.titlebar .winctl button:hover{background:#33445E;color:#fff}
+.titlebar .winctl button.wc-close:hover{background:#C8404F;color:#fff}
+.menubar{height:34px;background:#fff;border-bottom:1px solid var(--line);display:flex;
+  align-items:stretch;padding:0 8px;user-select:none}
+.menu{position:relative;display:flex;align-items:stretch}
+.menu>button{border:0;background:transparent;padding:0 13px;font-size:12.5px;color:#33415A;font-weight:550}
+.menu:hover>button{background:var(--primary-soft);color:var(--primary)}
+.menu-pop{display:none;position:absolute;top:100%;left:0;min-width:198px;background:#fff;
+  border:1px solid var(--line);border-top:0;border-radius:0 0 9px 9px;box-shadow:0 10px 26px rgba(22,32,47,.16);
+  padding:6px;z-index:60}
+.menu.open .menu-pop{display:block}
+.menu.open>button{background:var(--primary-soft);color:var(--primary)}
+.menu-pop button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:18px;
+  border:0;background:transparent;padding:8px 10px;font-size:12px;border-radius:6px;text-align:left;color:var(--text)}
+.menu-pop button:hover{background:var(--primary-soft);color:var(--primary)}
+.menu-pop button small{color:var(--sub);font-size:10px;font-family:ui-monospace,Consolas,monospace;white-space:nowrap}
+.menu-pop .msep{height:1px;background:var(--line);margin:5px 6px}
+/* 顶栏作为第三行信息条：自身不再 sticky，由 .app-header 统一 */
+.topbar{position:static;height:52px;border-radius:0}
+/* 左侧图标导航：用绝对定位图标，保持 b/small 原纵向布局 */
+.nav-item{position:relative;padding-left:42px}
+.nav-item::before{content:"■";position:absolute;left:10px;top:50%;transform:translateY(-50%);
+  width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;
+  font-size:11px;background:var(--primary-soft);color:var(--primary)}
+.nav-item[data-page="P1"]::before{content:"●";background:#E7F6EE;color:#0F9D58}
+.nav-item[data-page="P2"]::before{content:"◆"}
+.nav-item[data-page="P3"]::before{content:"▦";background:#FFF3E2;color:#B96A0E}
+.nav-item[data-page="P4"]::before{content:"▤";background:#F0EDFB;color:#6A48C7}
+.nav-item[data-page="P5"]::before{content:"▲"}
+.nav-item[data-page="P6"]::before{content:"▼";background:#E7F6EE;color:#0F9D58}
+.nav-item[data-page="P7"]::before{content:"■";background:#FDECEE;color:#E5384A}
+.nav-item.active::before{background:var(--primary);color:#fff}
+/* 侧栏让开三层头栏（40+34+52）*/
+.sidebar{top:136px}
+/* 底部状态栏 */
+.runtime-bar{position:fixed;left:0;right:0;bottom:0;z-index:35;padding:7px 18px;
+  border-top:1px solid #22314A;box-shadow:0 -3px 12px rgba(22,32,47,.10);
+  flex-wrap:nowrap;gap:0;overflow:hidden;white-space:nowrap}
+.runtime-bar .rb-group{display:flex;align-items:center;gap:18px;min-width:0}
+.runtime-bar .rb-right{margin-left:auto;padding-left:18px;border-left:1px solid #2E3E58}
 </style>
 </head>
 <body>
 
-<div class="topbar">
-  <div class="logo">GL</div>
-  <h1>蓝牙卡尺测量数据助手</h1>
-  <span class="badge-demo">可运行 MVP · v1.1</span>
-  <div class="spacer"></div>
-  <span class="tip">真实蓝牙 / 本地数据库 / 真实导入导出 · 无硬件时自动降级演示模式</span>
+<div class="app-header">
+  <!-- 标题栏：窗口按钮为外观装饰，不绑定动作 -->
+  <div class="titlebar">
+    <div class="tb-logo">GL</div>
+    <span class="tb-name">蓝牙卡尺测量数据助手</span>
+    <span class="tb-ver">MVP v1.2 · 桌面版</span>
+    <span class="tb-spacer"></span>
+    <span class="winctl" aria-hidden="true">
+      <button type="button" title="界面演示（浏览器窗口由系统管理）">─</button>
+      <button type="button" title="界面演示（浏览器窗口由系统管理）">□</button>
+      <button type="button" class="wc-close" title="界面演示（浏览器窗口由系统管理）">×</button>
+    </span>
+  </div>
+  <!-- 菜单栏：每一项均绑定已有真实动作 -->
+  <div class="menubar">
+    <div class="menu"><button type="button">文件(F)</button>
+      <div class="menu-pop">
+        <button type="button" data-action="go" data-page="P6">导出到本地 <small>P6</small></button>
+        <button type="button" data-action="diag">导出诊断日志 <small>LOG</small></button>
+      </div>
+    </div>
+    <div class="menu"><button type="button">设备(D)</button>
+      <div class="menu-pop">
+        <button type="button" data-action="go" data-page="P1">连接卡尺 <small>P1</small></button>
+        <button type="button" data-action="scan">扫描设备 <small>SCAN</small></button>
+        <div class="msep"></div>
+        <button type="button" data-action="connect-all">连接全部 7 台 <small>ALL</small></button>
+        <button type="button" data-action="disconnect">全部断开 <small>OFF</small></button>
+      </div>
+    </div>
+    <div class="menu"><button type="button">采集(C)</button>
+      <div class="menu-pop">
+        <button type="button" data-action="go" data-page="P2">实时检测 · 记录 <small>P2</small></button>
+        <button type="button" data-action="record">记录一条 <small>REC</small></button>
+        <button type="button" data-action="meas">发一次采集 <small>MEAS</small></button>
+        <button type="button" data-action="clr">清零 <small>CLR</small></button>
+      </div>
+    </div>
+    <div class="menu"><button type="button">分析(A)</button>
+      <div class="menu-pop">
+        <button type="button" data-action="go" data-page="P5">数据分析图表 <small>P5</small></button>
+        <button type="button" data-action="go" data-page="P3">多通道 7 路 <small>P3</small></button>
+        <button type="button" data-action="go" data-page="P4">表格模板 <small>P4</small></button>
+      </div>
+    </div>
+    <div class="menu"><button type="button">视图(V)</button>
+      <div class="menu-pop">
+        <button type="button" data-action="overview">总览 7 屏 <small>OVW</small></button>
+        <button type="button" data-action="go" data-page="P7">设置 <small>P7</small></button>
+      </div>
+    </div>
+  </div>
+  <div class="topbar">
+    <span class="badge-demo">可运行 MVP · v1.2</span>
+    <span class="link-chip demo" id="linkModeChip"><i class="dot warn"></i><span>检测中…</span></span>
+    <div class="spacer"></div>
+    <span class="tip">真实蓝牙 / 本地数据库 / 真实导入导出 · 无硬件时自动降级演示模式</span>
+  </div>
 </div>
 
 <div class="runtime-bar" id="runtimeBar"></div>
@@ -301,6 +422,7 @@ button{cursor:pointer}
                 <span class="chip blue" id="p1mac">GL-BLE# 前缀 · 上限 7</span>
               </div>
               <div class="tiny muted" style="margin-top:7px" id="p1sub">上次连接：A4:C1:38:01:87 · 7 路按上次 MAC 自动重连</div>
+              <div class="tiny" id="p1env" style="margin-top:5px;font-weight:650;color:var(--primary)">环境探测中…</div>
             </div>
             <div class="banner info">长按卡尺红色 data 键 3 秒，液晶闪 <b>OK</b> 后开始扫描。<span class="muted">（接口文档）</span><br>
               <b>最多同时连接 7 台</b>，第 8 台扫描到也不连接并提示通道已满。</div>
@@ -339,6 +461,38 @@ button{cursor:pointer}
                 回包 <b class="mono" id="ackFrame">DAT0:OK</b> · 完整帧解析成功后才回
               </div>
             </div>
+
+            <!-- HID 键盘录入：Win7 / 无 Web Bluetooth 时的主数据通道 -->
+            <div class="card hid-card" id="hidCard">
+              <div class="row between" style="margin-bottom:6px">
+                <span class="card-title" style="margin:0">HID 键盘录入 · 卡尺当键盘</span>
+                <span class="chip" id="hidState">待机</span>
+              </div>
+              <div class="tiny muted" style="line-height:1.65;margin-bottom:8px" id="hidHelp">
+                卡尺切到 HID 键盘模式、与电脑配对后，读数会像键盘输入一样注入下方输入框；回车 / Tab 自动切分落库。
+              </div>
+              <input id="hidCapture" class="hid-input" placeholder="点此框后卡尺按键…" autocomplete="off" spellcheck="false">
+              <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+                <span class="tiny muted">归属通道</span>
+                <select id="hidCh">
+                  <option>1</option><option>2</option><option>3</option><option>4</option>
+                  <option>5</option><option>6</option><option>7</option>
+                </select>
+                <span class="tiny muted">结束符</span>
+                <select id="hidTerm"><option value="CR">回车 CR</option><option value="TAB">Tab</option></select>
+                <button class="btn sm" data-action="hid-focus" id="hidFocusBtn" style="margin-left:auto">重新聚焦</button>
+              </div>
+              <div class="tiny muted" style="margin-top:7px" id="hidCount">HID 已录入 0 条</div>
+              <div class="row" style="margin-top:8px;gap:6px;align-items:center">
+                <span class="tiny muted">链路模式</span>
+                <div class="seg" id="linkModeSeg" style="flex:1">
+                  <button data-action="link-mode" data-mode="ble">BLE</button>
+                  <button data-action="link-mode" data-mode="hid">HID 键盘</button>
+                  <button data-action="link-mode" data-mode="demo">演示</button>
+                </div>
+              </div>
+            </div>
+
             <div class="section-label" style="margin-top:4px">通道筛选（表格 / 图表同步）</div>
             <div class="ch-strip" id="p2Chips"></div>
 
@@ -349,12 +503,14 @@ button{cursor:pointer}
                   <div class="tiny muted" style="margin-top:2px">同一界面 · 每来一帧立即追加一行</div></div>
                 <span class="chip blue" id="tableScope">全部通道</span>
               </div>
-              <table class="live-table">
-                <thead><tr><th>时间</th><th style="text-align:right">数值 (mm)</th></tr></thead>
-                <tbody id="liveBody"></tbody>
-              </table>
-              <div class="tiny muted" style="padding:8px 10px;border-top:1px solid var(--line);line-height:1.6;background:#FAFBFD">
-                只保留 <b>时间 + 数值</b> 两列 · 通道用行内色标、判定用左侧色条、备注点行查看（均不占列）
+              <div class="live-table-wrap">
+                <table class="live-table">
+                  <thead><tr><th>时间</th><th style="text-align:right">数值 (mm)</th></tr></thead>
+                  <tbody id="liveBody"></tbody>
+                </table>
+                <div class="tiny muted tbl-foot" style="padding:9px 14px;border-top:1px solid var(--line);line-height:1.6;background:#FAFBFD">
+                  只保留 <b>时间 + 数值</b> 两列 · 通道用行内色标、判定用左侧色条、备注点行查看（均不占列）
+                </div>
               </div>
             </div>
 
@@ -371,43 +527,7 @@ button{cursor:pointer}
               </div>
             </div>
 
-            <div class="seg" style="margin-bottom:10px">
-              <button class="on" data-action="unit" data-unit="mm">mm</button>
-              <button data-action="unit" data-unit="inch">inch</button>
-            </div>
-            <button class="btn primary block" data-action="record" id="recordBtn">记录一条（主通道）</button>
-            <div class="btn-row" style="margin-top:8px">
-              <button class="btn" data-action="meas">发一次采集 MEAS</button>
-              <button class="btn" data-action="clr">清零 CLR</button>
-            </div>
-            <div class="btn-row" style="margin-top:8px">
-              <button class="btn" data-action="toggle-mode" id="modeBtn">切换为连续</button>
-              <button class="btn" data-action="go" data-page="P7">设置</button>
-            </div>
-            <div class="btn-row" style="margin-top:8px">
-              <button class="btn" data-action="go" data-page="P3">多通道 7 路</button>
-              <button class="btn" data-action="go" data-page="P5">查看图表</button>
-            </div>
-            <div class="btn-row" style="margin-top:8px">
-              <button class="btn" data-action="go" data-page="P4">模板</button>
-              <button class="btn" data-action="go" data-page="P6">导出</button>
-            </div>
-            <div class="demo-box">
-              <div class="card-title">演示控制（非 App 功能）</div>
-              <div class="btn-row">
-                <button class="btn sm" data-action="frame">来一帧 DAT0</button>
-                <button class="btn sm" data-action="burst">DAT1 连发</button>
-              </div>
-              <div class="btn-row" style="margin-top:7px">
-                <button class="btn sm" data-action="ch-burst">7 路并发来帧</button>
-                <button class="btn sm" data-action="ch-drop">CH3 断连</button>
-              </div>
-              <div class="btn-row" style="margin-top:7px">
-                <button class="btn sm" data-action="toggle-disconnect" id="discBtn">模拟断连</button>
-                <button class="btn sm" data-action="err">MEAS:ERR</button>
-              </div>
-              <div class="tiny muted" style="margin-top:8px" id="demoLog">去重丢弃 0 帧 · 未落库 0 条</div>
-            </div>
+          <!-- 操作按钮区已移至右侧常驻操作台（.control-dock），主区聚焦实时检测表格 -->
           </section>
 
           <!-- P3 · 新增：多通道（原 P3 记录内容已并入 P2） -->
@@ -418,7 +538,7 @@ button{cursor:pointer}
             </div>
             <div class="card tight">
               <div class="row between">
-                <div><div class="tiny muted">通道占用</div><b id="chCount" style="font-size:18px">0 / 10 在线</b></div>
+                <div><div class="tiny muted">通道占用</div><b id="chCount" style="font-size:18px">0 / 7 在线</b></div>
                 <span class="chip blue">上限 7 台</span>
               </div>
               <div class="ch-legend" id="chLegend"></div>
@@ -433,7 +553,7 @@ button{cursor:pointer}
                 ③ 顶部通道 chips 一键筛选单通道，默认全部按时间混排；<br>
                 ④ 7 路读数用<b>卡片墙平铺</b>，不在采集页堆 7 个大数字；<br>
                 ⑤ 图表可叠加（点按通道着色）或单通道查看；导出可合并或按通道分文件；<br>
-                ⑥ 单通道断连只灰掉该卡并计数，其余 9 路继续采集。
+                ⑥ 单通道断连只灰掉该卡并计数，其余通道继续采集。
               </div>
             </div>
             <div class="btn-row">
@@ -556,12 +676,12 @@ button{cursor:pointer}
               <div class="card-title">测量与判定</div>
               <div class="field"><div><label>默认单位</label><span class="hint">内部统一存整数微米</span></div>
                 <select id="setUnit"><option>mm</option><option>inch</option></select></div>
-              <div class="field"><div><label>小数位数</label></div><input id="setDigits" value="4"></div>
+              <div class="field"><div><label>小数位数</label><span class="hint">本版固定 2 位显示 · 仅登记</span></div><input id="setDigits" value="4"></div>
               <div class="field"><div><label>公称值</label></div><input id="setNominal" value="155.00"></div>
               <div class="field"><div><label>公差下限</label></div><input id="setLower" value="154.80"></div>
               <div class="field"><div><label>公差上限</label></div><input id="setUpper" value="155.20"></div>
               <div class="field"><div><label>连续模式去抖阈值</label><span class="hint">值变化 ≤0.01mm 且 ≤300ms 丢弃（按通道独立）</span></div><input id="setDebounce" value="300 ms"></div>
-              <div class="field"><div><label>设备广播名前缀</label></div><input id="setPrefix" value="GL-BLE#"></div>
+              <div class="field"><div><label>设备广播名前缀</label><span class="hint">协议固定 GL-BLE# · 仅登记，不参与扫描过滤</span></div><input id="setPrefix" value="GL-BLE#"></div>
             </div>
             <div class="card">
               <div class="card-title">多通道（新增）</div>
@@ -619,7 +739,7 @@ button{cursor:pointer}
               <button class="btn" data-action="settings-reset">恢复默认</button>
             </div>
             <div class="tiny muted" style="text-align:center;margin-top:12px">
-              MVP v1.1 · 本地分发 · 升级前请先导出 CSV 备份
+              MVP v1.2 · 本地分发 · 升级前请先导出 CSV 备份
             </div>
           </section>
 
@@ -637,6 +757,47 @@ button{cursor:pointer}
     <div class="overview hidden" id="overview"></div>
   </main>
 
+  <aside class="control-dock panel" id="controlDock">
+    <div class="side-title">操作台 · 采集与控制</div>
+    <div class="seg" style="margin-bottom:10px">
+      <button class="on" data-action="unit" data-unit="mm">mm</button>
+      <button data-action="unit" data-unit="inch">inch</button>
+    </div>
+    <button class="btn primary block" data-action="record" id="recordBtn">记录一条（主通道）</button>
+    <div class="btn-row" style="margin-top:8px">
+      <button class="btn" data-action="meas">发一次采集 MEAS</button>
+      <button class="btn" data-action="clr">清零 CLR</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px">
+      <button class="btn" data-action="toggle-mode" id="modeBtn">切换为连续</button>
+      <button class="btn" data-action="go" data-page="P7">设置</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px">
+      <button class="btn" data-action="go" data-page="P3">多通道 7 路</button>
+      <button class="btn" data-action="go" data-page="P5">查看图表</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px">
+      <button class="btn" data-action="go" data-page="P4">模板</button>
+      <button class="btn" data-action="go" data-page="P6">导出</button>
+    </div>
+    <div class="demo-box">
+      <div class="card-title">演示控制（非 App 功能）</div>
+      <div class="btn-row">
+        <button class="btn sm" data-action="frame">来一帧 DAT0</button>
+        <button class="btn sm" data-action="burst">DAT1 连发</button>
+      </div>
+      <div class="btn-row" style="margin-top:7px">
+        <button class="btn sm" data-action="ch-burst">7 路并发来帧</button>
+        <button class="btn sm" data-action="ch-drop">CH3 断连</button>
+      </div>
+      <div class="btn-row" style="margin-top:7px">
+        <button class="btn sm" data-action="toggle-disconnect" id="discBtn">模拟断连</button>
+        <button class="btn sm" data-action="err">MEAS:ERR</button>
+      </div>
+      <div class="tiny muted" style="margin-top:8px" id="demoLog">去重丢弃 0 帧 · 未落库 0 条</div>
+    </div>
+  </aside>
+
   <aside class="notes panel" id="notes">
     <h2 id="noteTitle">P2 实时检测 · 记录</h2>
     <div class="np" id="noteSub">README ④ 页面文字原型 · 合并页</div>
@@ -644,7 +805,7 @@ button{cursor:pointer}
     <div class="disc">
       MVP 已在浏览器里跑通协议解析、本地库与导入导出；<b>它不是 Android APK</b>。已确认的技术路线 C（原生 Kotlin + Room + blessed-android + Vico）仍是正式 App 落点，本机无 JDK / Android SDK，无法编译验证，故本版用于先把功能链路与界面跑通。<br>
       正式 APK 与 M0 实机验证（7 路协议栈上限、7 路机型实测、release 签名）仍待有卡尺与真机后推进；技术基线以 <b>V1开发基线.md</b> 为准。<br>
-      v1.1 在 v1.0 基础上把通道回退为 7、新增 P7 蓝牙配置登记与 HID 录入；界面框架与既有功能保持不变。
+      v1.2 新增 Win7 兼容：自动探测链路模式（BLE / HID 键盘 / 演示），P2 采集页支持卡尺当键盘录入；v1.1 已把通道回退为 7、新增 P7 蓝牙配置登记。界面框架与既有功能保持不变。
     </div>
   </aside>
 </div>

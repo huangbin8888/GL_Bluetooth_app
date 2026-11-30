@@ -164,8 +164,9 @@ class MainActivity : ComponentActivity(), UiActions {
         (content.getChildAt(0)?.tag as? Job)?.cancel()
         container.uiEvent = {}
         pendingBitmap = null
-        bubbleDismiss?.let { bubbleHandler.removeCallbacks(it) }
+        // 一次性清空本页 Handler 上尚未执行的回调，避免销毁后仍操作已释放的 View。
         bubbleDismiss = null
+        bubbleHandler.removeCallbacksAndMessages(null)
         if (::bubbleHost.isInitialized) bubbleHost.removeAllViews()
         super.onDestroy()
     }
@@ -361,6 +362,8 @@ class MainActivity : ComponentActivity(), UiActions {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_PERMISSIONS) {
             if (grantResults.isNotEmpty() && grantResults.all { it == 0 }) {
+                // 冷启动授权前 container 已按未开启降级；现在重新读取真实状态并启动补连。
+                container.refreshBluetoothState()
                 container.autoConnectKnown()?.let { reason ->
                     container.diagnostics.log("AUTO_CONNECT_SKIP $reason")
                 }

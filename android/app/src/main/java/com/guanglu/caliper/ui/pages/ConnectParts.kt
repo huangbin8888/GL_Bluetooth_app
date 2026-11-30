@@ -116,8 +116,9 @@ internal class ScanSession(
     private val deviceButtons = LinkedHashMap<String, Button>()
 
     fun stop() {
-        pendingTimeout?.let { handler.removeCallbacks(it) }
         pendingTimeout = null
+        // 本 Handler 只服务于当前扫描会话，清空全部回调避免页面销毁后超时任务仍在跑。
+        handler.removeCallbacksAndMessages(null)
         c.stopScan()
     }
 

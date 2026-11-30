@@ -44,6 +44,24 @@ class ScanRegistryTest {
         assertEquals(-30, registry.devices[0].rssi)
     }
 
+    @Test fun identity_change_on_same_mac_replaces_the_old_key() {
+        val registry = ScanRegistry()
+        val oldIdentity = "GL-BLE#1111"
+        val newIdentity = "GL-BLE#2222"
+        assertTrue(registry.add(ScannedDevice("AA:01", oldIdentity, -50, oldIdentity)))
+        assertTrue(registry.add(ScannedDevice("BB:02", "GL-BLE#3333", -55, "GL-BLE#3333")))
+
+        assertFalse(registry.add(ScannedDevice("AA:01", newIdentity, -60, newIdentity)))
+        assertEquals(2, registry.size)
+        // 旧键摘除后新键追加到表尾，顺序不重要，但旧 identity 必须彻底消失。
+        assertEquals(
+            setOf(newIdentity, "GL-BLE#3333"),
+            registry.devices.map { it.identity }.toSet()
+        )
+        assertFalse(registry.devices.any { it.identity == oldIdentity })
+        assertEquals(-60, registry.devices.first { it.mac == "AA:01" }.rssi)
+    }
+
     @Test fun clear_empties_registry() {
         val registry = ScanRegistry()
         registry.add(device("AA:01", -50))

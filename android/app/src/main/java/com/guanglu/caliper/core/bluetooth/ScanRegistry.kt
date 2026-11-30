@@ -31,8 +31,18 @@ class ScanRegistry {
             else -> null
         }
         if (existing != null) {
-            map[existing] = device
-            macKeys[mac] = existing
+            // 同一 MAC 改名后 identity 会变：先摘掉旧键，再以新 identity 入表，
+            // 并把所有指向旧键的 MAC 重新映射，避免列表里残留陈旧条目。
+            if (existing != key) {
+                map.remove(existing)
+                val iterator = macKeys.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (entry.value == existing) entry.setValue(key)
+                }
+            }
+            map[key] = device
+            macKeys[mac] = key
             mergedCount++
             return false
         }

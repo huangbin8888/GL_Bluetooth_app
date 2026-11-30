@@ -20,11 +20,23 @@ import com.guanglu.caliper.ui.webButton
 import com.guanglu.caliper.ui.webTiny
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 // 连接页的已登记设备列表与蓝牙恢复重扫，独立于页面构建入口。
 
-/** 已登记卡尺常驻列表：即使本轮未扫描到，也显示名称并提供一键重连。 */
+/** 连接页列表的订阅句柄；重复调用 renderKnownDevices 时用于取消旧订阅、避免 collector 累积。 */
+private class KnownDevicesHandle(
+    val job: Job,
+    val listener: View.OnAttachStateChangeListener
+)
+
+/**
+ * 已登记卡尺常驻列表：即使本轮未扫描到，也显示名称并提供一键重连。
+ * 订阅 [AppContainer.knownDevicesFlow]，改名落库后自动刷新，避免一次性快照停留在旧名。
+ * 页面构建、蓝牙恢复、扫描按钮都会调用本函数，故先取消旧订阅以保证幂等。
+ */
 internal fun renderKnownDevices(
     context: Context,
     c: AppContainer,
@@ -32,38 +44,52 @@ internal fun renderKnownDevices(
     hint: TextView,
     list: LinearLayout
 ) {
-    CoroutineScope(Dispatchers.Main).launch {
-        val result = runCatching { c.knownDevices() }
-        if (result.isFailure) {
-            val reason = result.exceptionOrNull()?.javaClass?.simpleName ?: "数据库异常"
-            hint.text = "读取已登记卡尺失败：$reason"
-            c.diagnostics.log("KNOWN_DEVICE_LOAD_FAIL $reason")
-            return@launch
-        }
-        val devices = result.getOrThrow()
-        hint.text = knownDevicesCaption(
-            devices.size, c.settings.autoConnect, c.scanReadiness() == null
-        )
-        list.removeAllViews()
-        devices.forEach { device ->
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+    (list.tag as? KnownDevicesHandle)?.let { old ->
+        old.job.cancel()
+        list.removeOnAttachStateChangeListener(old.listener)
+    }
+    val job: Job = CoroutineScope(Dispatchers.Main).launch {
+        c.knownDevicesFlow()
+            .catch { error ->
+                val reason = error.javaClass.simpleName
+                hint.text = "读取已登记卡尺失败：$reason"
+                c.diagnostics.log("KNOWN_DEVICE_LOAD_FAIL $reason")
             }
-            row.addView(
-                context.webTiny(knownDeviceLabel(device.name, device.mac)).apply { maxLines = 2 },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            row.addView(context.webButton("重连", small = true) {
-                if (c.connect(device.mac)) {
-                    actions.toast("正在重连 ${device.name}（${deviceAddressHint(device.mac)}）…")
-                } else {
-                    actions.toast("通道已满，未连接 ${deviceAddressHint(device.mac)}")
+            .collect { devices ->
+                hint.text = knownDevicesCaption(
+                    devices.size, c.settings.autoConnect, c.scanReadiness() == null
+                )
+                list.removeAllViews()
+                devices.forEach { device ->
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    row.addView(
+                        context.webTiny(knownDeviceLabel(device.name, device.mac)).apply { maxLines = 2 },
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    row.addView(context.webButton("重连", small = true) {
+                        if (c.connect(device.mac)) {
+                            actions.toast("正在重连 ${device.name}（${deviceAddressHint(device.mac)}）…")
+                        } else {
+                            actions.toast("通道已满，未连接 ${deviceAddressHint(device.mac)}")
+                        }
+                    })
+                    list.addView(row)
                 }
-            })
-            list.addView(row)
+            }
+    }
+    // 页面移除时取消订阅，避免常驻协程在后台持续重绘已销毁的 View。
+    val listener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+        override fun onViewDetachedFromWindow(view: View) {
+            job.cancel()
+            list.removeOnAttachStateChangeListener(this)
         }
     }
+    list.tag = KnownDevicesHandle(job, listener)
+    list.addOnAttachStateChangeListener(listener)
 }
 
 /** 连接页监听系统蓝牙开关；关闭再打开时自动重启扫描并刷新已登记设备。 */

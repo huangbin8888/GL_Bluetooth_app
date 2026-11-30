@@ -7,6 +7,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import com.guanglu.caliper.AppContainer
+import com.guanglu.caliper.core.model.deviceMacTail
 import com.guanglu.caliper.ui.WebTone
 import com.guanglu.caliper.ui.webBanner
 import com.guanglu.caliper.ui.webBtnRow
@@ -55,7 +56,7 @@ internal fun settingsBluetoothCard(
         val slots = c.channelSlots()
         slots.keys.sorted().forEach { no ->
             channelNumbers.add(no)
-            labels.add("CH$no · ${slots[no]?.takeLast(4) ?: "—"}")
+            labels.add("CH$no · ${slots[no]?.let(::deviceMacTail)?.ifEmpty { "—" } ?: "—"}")
         }
         if (labels.isEmpty()) labels.add("无在线通道")
         adapter.notifyDataSetChanged()
@@ -173,7 +174,7 @@ private fun registrationFields(
                 sleepMinutes = sleepMinutes.text.toString().toIntOrNull(),
                 terminator = c.settings.terminator
             )
-            actions.toast("已按 MAC ${mac.takeLast(4)} 保存 App 本地登记名；卡尺广播名未改动，改设备请点「下发改名」")
+            actions.toast("已按 MAC ${deviceMacTail(mac)} 保存 App 本地登记名；卡尺广播名未改动，改设备请点「下发改名」")
         },
         webButton("注入示例 HID 输入", small = true) {
             hidInput.setText("155.15\t155.08\t154.96\t")

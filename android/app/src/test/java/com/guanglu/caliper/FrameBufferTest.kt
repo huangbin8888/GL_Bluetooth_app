@@ -42,4 +42,22 @@ class FrameBufferTest {
     @Test fun flush_on_empty_returns_null() {
         assertNull(FrameBuffer().flush())
     }
+
+    @Test fun pending_is_bounded_and_keeps_the_tail() {
+        val buffer = FrameBuffer(maxPendingLength = 16)
+        buffer.feed("NOISE_NOISE_NOISE_DAT0:m+1.00", nowMs = 1000)
+        assertTrue(buffer.hasPending())
+        assertTrue(buffer.pendingLength() <= 16)
+        assertEquals("DAT0:m+1.00", buffer.flush())
+        assertEquals(0, buffer.pendingLength())
+    }
+
+    @Test fun absolute_age_flushes_pending_even_if_new_bytes_keep_arriving() {
+        val buffer = FrameBuffer(idleFlushMs = 60L, maxPendingAgeMs = 400L)
+        buffer.feed("DAT0:m+15", nowMs = 1000)
+        buffer.feed("5", nowMs = 1280)
+        assertFalse(buffer.shouldFlush(1300)) // 空闲 20ms、绝对 300ms：均未到阈值
+        assertTrue(buffer.shouldFlush(1400)) // 绝对年龄 400ms：兜底必须 flush
+        assertEquals("DAT0:m+155", buffer.flush())
+    }
 }

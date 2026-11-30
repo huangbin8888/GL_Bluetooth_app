@@ -9,7 +9,6 @@ import com.guanglu.caliper.core.database.entity.Measurement
 import com.guanglu.caliper.core.datastore.SettingsRepository
 import com.guanglu.caliper.core.model.ChannelNamePolicy
 import com.guanglu.caliper.core.model.Units
-import com.guanglu.caliper.core.model.deviceDisplayName
 import com.guanglu.caliper.core.model.exportValueHighlighted
 import com.guanglu.caliper.core.model.measurementDeviceName
 import kotlinx.coroutines.Dispatchers
@@ -141,11 +140,7 @@ class ImportExportUseCases(
     private suspend fun buildExportData(channelNo: Int?): ExportData {
         val all = dao.all()
         val selected = if (channelNo == null) all else all.filter { it.channelNo == channelNo }
-        val names = runCatching {
-            deviceDao.all().associate { device ->
-                device.mac to deviceDisplayName(device.name, device.customName, device.mac)
-            }
-        }.getOrDefault(emptyMap())
+        val names = runCatching { deviceNameMap(deviceDao.all()) }.getOrDefault(emptyMap())
         val lower = settings.lowerLimitUm10?.let { Units.formatMm(it, settings.decimals) }.orEmpty()
         val upper = settings.upperLimitUm10?.let { Units.formatMm(it, settings.decimals) }.orEmpty()
         val channelNames = ChannelNamePolicy.decode(settings.channelNames)

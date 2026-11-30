@@ -112,4 +112,23 @@ class ProtocolTest {
         assertEquals(-317119L, inch.valueUm10)
         assertTrue(GuangluCaliperHandler.fromHidToken("") is CaliperFrame.Unknown)
     }
+
+    @Test fun hid_token_accepts_loose_comma_suffix_and_prefix_forms() {
+        val cases = listOf(
+            "12,34" to (123400L to 'm'),
+            "12.34mm" to (123400L to 'm'),
+            "12,34 mm" to (123400L to 'm'),
+            "W 12,34 mm" to (123400L to 'm'),
+            "W -1,2485 inch" to (-317119L to 'i'),
+            "1,2485in" to (317119L to 'i')
+        )
+        cases.forEach { (token, expected) ->
+            val frame = GuangluCaliperHandler.fromHidToken(token)
+            assertTrue("HID token 未被接受：$token", frame is CaliperFrame.Measurement)
+            val measurement = frame as CaliperFrame.Measurement
+            assertEquals("数值不符：$token", expected.first, measurement.valueUm10)
+            assertEquals("单位不符：$token", expected.second, measurement.unit)
+        }
+        assertTrue(GuangluCaliperHandler.fromHidToken("W ") is CaliperFrame.Unknown)
+    }
 }

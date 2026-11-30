@@ -13,10 +13,16 @@ object GuangluCaliperHandler : CaliperDevice {
 
     const val NAME_PREFIX = "GL-BLE#"
     const val MAX_NAME_LENGTH = 16
+
+    /** 改名指令的协议字面量（APP→模块）：NAM:<名称>，回包 NAM:OK / NAM:ERR。 */
     const val COMMAND_NAM = "NAM"
 
-    /** 获取模块广播名称的查询指令（APP→模块），按接口文档单独定义。 */
-    const val COMMAND_NAM_QUERY = "NAM"
+    /**
+     * 获取模块广播名称的查询指令（APP→模块），按接口文档单独定义。
+     * 字面量与 [COMMAND_NAM] 相同，但语义不同：查询不带冒号参数，回包为 NAM:<名称>；
+     * 两者分开命名可避免调用方误把查询当成改名下发。
+     */
+    const val COMMAND_NAM_QUERY = COMMAND_NAM
 
     val SERVICE_UUID: UUID = UUID.fromString("0000ffb0-0000-1000-8000-00805f9b34fb")
     val CHARACTERISTIC_UUID: UUID = UUID.fromString("0000ffb2-0000-1000-8000-00805f9b34fb")
@@ -119,14 +125,27 @@ object GuangluCaliperHandler : CaliperDevice {
 
     /**
      * HID 键盘录入数值转成 DAT0 帧。
+     *
+     * 兼容 native 版 HidToFrame 的宽松格式：逗号小数、mm/in/inch 后缀、W 前缀。
      */
     fun fromHidToken(token: String): CaliperFrame {
-        val text = token.trim()
+        var text = token.trim()
+        if (text.startsWith("W ", ignoreCase = true)) text = text.drop(2).trim()
         if (text.isEmpty()) return CaliperFrame.Unknown(text)
-        val inch = text.endsWith(" in", ignoreCase = true)
-        val numberText = (if (inch) text.dropLast(3) else text).trim()
-        val sign = if (numberText.startsWith("-")) '-' else '+'
-        val number = numberText.removePrefix("+").removePrefix("-")
+        val lower = text.lowercase()
+        val inch = lower.endsWith("in") || lower.endsWith("inch")
+        val hasUnitSuffix = inch || lower.endsWith("mm")
+        if (hasUnitSuffix) {
+            val suffixLength = when {
+                lower.endsWith("inch") -> 4
+                else -> 2
+            }
+            text = text.dropLast(suffixLength).trim()
+        }
+        text = text.replace(',', '.')
+        if (text.isEmpty()) return CaliperFrame.Unknown(text)
+        val sign = if (text.startsWith("-")) '-' else '+'
+        val number = text.removePrefix("+").removePrefix("-")
         val unit = if (inch) 'i' else 'm'
         return accept("DAT0:$unit$sign$number")
     }

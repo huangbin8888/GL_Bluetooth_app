@@ -2,6 +2,7 @@ package com.guanglu.caliper
 
 import com.guanglu.caliper.core.model.DEVICE_NAME_PREFIX
 import com.guanglu.caliper.core.model.DEVICE_TAG_MAX_CHARS
+import com.guanglu.caliper.core.model.autoDeviceName
 import com.guanglu.caliper.core.model.TABLE_DEVICE_WEIGHT
 import com.guanglu.caliper.core.model.TABLE_TIME_WEIGHT
 import com.guanglu.caliper.core.model.TABLE_VALUE_WEIGHT
@@ -10,6 +11,7 @@ import com.guanglu.caliper.core.model.channelDeviceTag
 import com.guanglu.caliper.core.model.channelDeviceTags
 import com.guanglu.caliper.core.model.compactMac
 import com.guanglu.caliper.core.model.deviceDisplayName
+import com.guanglu.caliper.core.model.deviceMacTail
 import com.guanglu.caliper.core.model.deviceShortTag
 import com.guanglu.caliper.core.model.measurementDeviceName
 import com.guanglu.caliper.core.model.tableColumnsFit
@@ -130,5 +132,51 @@ class DeviceLabelPolicyTest {
         assertTrue(TABLE_VALUE_WEIGHT > TABLE_DEVICE_WEIGHT)
         assertTrue(TABLE_DEVICE_WEIGHT > TABLE_TIME_WEIGHT)
         assertTrue(DEVICE_NAME_PREFIX.startsWith("GL-BLE#"))
+    }
+
+    @Test
+    fun deviceMacTailIsSeparatorAndCaseInsensitive() {
+        assertEquals("EEFF", deviceMacTail("AA:BB:CC:DD:EE:FF"))
+        assertEquals("EEFF", deviceMacTail("aa-bb-cc-dd-ee-ff"))
+        assertEquals("EEFF", deviceMacTail("AABBCCDDEEFF"))
+        assertEquals("", deviceMacTail(""))
+    }
+
+    @Test
+    fun autoDeviceNameNeverContainsMacSeparator() {
+        assertEquals("GL-BLE#EEFF", autoDeviceName("AA:BB:CC:DD:EE:FF"))
+        assertEquals("GL-BLE#EEFF", autoDeviceName("aabbccddeeff"))
+        assertEquals("GL-BLE#EEFF", autoDeviceName("aa:bb:cc:dd:ee:ff"))
+        assertEquals(UNKNOWN_DEVICE_NAME, autoDeviceName(""))
+        assertTrue(!autoDeviceName(mac).contains(":"))
+    }
+
+    @Test
+    fun tableDeviceNameNormalizesLegacyColonTail() {
+        // 旧版 takeLast(4) 把带分隔符 MAC 截成 E:FF，登记名残留为 GL-BLE#E:FF。
+        assertEquals("GL-BLE#EEFF", measurementDeviceName(mapOf(mac to "GL-BLE#E:FF"), mac))
+        assertEquals("GL-BLE#EEFF", measurementDeviceName(mapOf(mac to " GL-BLE#E:FF "), mac))
+    }
+
+    @Test
+    fun channelTagNormalizesLegacyColonTail() {
+        assertEquals("#EEFF", channelDeviceTag(mapOf(mac to "GL-BLE#E:FF"), mac))
+        assertEquals("#EEFF", channelDeviceTag(mapOf(mac to "GL-BLE#E:FF"), "aabbccddeeff"))
+    }
+
+    @Test
+    fun compactMacKeyMismatchKeepsCorrectNameAndTail() {
+        // 登记 key 与测量记录 MAC 大小写/分隔符不一致时，仍取到同一登记名与尾号。
+        val custom = "我的卡尺"
+        assertEquals(custom, measurementDeviceName(mapOf(mac to custom), compactMac(mac)))
+        assertEquals(custom, measurementDeviceName(mapOf(compactMac(mac) to custom), mac))
+        assertEquals(
+            custom,
+            measurementDeviceName(mapOf("aa:bb:cc:dd:ee:ff" to custom), "AA:BB:CC:DD:EE:FF")
+        )
+        assertEquals(
+            "GL-BLE#EEFF",
+            measurementDeviceName(emptyMap(), "AA:BB:CC:DD:EE:FF")
+        )
     }
 }

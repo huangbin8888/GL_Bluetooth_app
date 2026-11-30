@@ -89,6 +89,10 @@ interface DeviceDao {
     @Query("SELECT * FROM device WHERE last_connected_at > 0 ORDER BY last_connected_at DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<Device>
 
+    /** 观察最近连接过的设备；改名落库后自动重新发射，供连接页列表实时刷新。 */
+    @Query("SELECT * FROM device WHERE last_connected_at > 0 ORDER BY last_connected_at DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<Device>>
+
     @Query("UPDATE device SET is_last_used = 0")
     suspend fun clearLastUsed()
 

@@ -13,9 +13,11 @@ import com.guanglu.caliper.core.model.NAM_QUERY_TIMEOUT_MS
 import java.util.Timer
 import java.util.TimerTask
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.schedule
 
 private const val CONNECT_TIMEOUT_MS = 15_000L
+private const val STUCK_CHECK_INTERVAL_MS = 500L
 internal const val NAM_TIMEOUT_MS = 3_000L
 
 sealed class ChannelEvent {
@@ -73,8 +75,18 @@ class ChannelManager(
     private val pendingNameQuery = ConcurrentHashMap<String, Int>()
     private val retryTimer = Timer("cmd-retry", true)
 
+    /** 连接代次令牌：超时任务与迟到 onReady 都凭它判断自己是否已过期。 */
+    private val connGen = ConcurrentHashMap<String, Long>()
+    private val connectionSequence = AtomicLong(0L)
+
+    /** ERR 重试必须携带当时下发的原始字节，不能用"最新命令"替代。 */
+    private val retryBytes = ConcurrentHashMap<String, ByteArray>()
+
     @Volatile
     private var connectingMac: String? = null
+
+    @Volatile
+    private var lastStuckCheckMs: Long = Long.MIN_VALUE
 
     fun startScan(onDevice: (ScannedDevice) -> Unit) = transport.startScan(onDevice)
     fun stopScan() = transport.stopScan()
@@ -112,19 +124,29 @@ class ChannelManager(
         if (connectingMac != null) return
         val mac = pendingConnections.removeFirstOrNull() ?: return
         connectingMac = mac
-        armConnectTimeout(mac)
+        val token = connectionSequence.incrementAndGet()
+        connGen[mac] = token
+        armConnectTimeout(mac, token)
         transport.connect(mac, this)
     }
 
-    private fun armConnectTimeout(mac: String) {
+    private fun armConnectTimeout(mac: String, token: Long) {
         connectTimers.remove(mac)?.cancel()
         val task = retryTimer.schedule(connectTimeoutMs) {
+            // 代次不匹配说明这轮连接已被新请求取代，旧定时器不得误伤新连接。
+            if (connGen[mac] != token) return@schedule
             if (connectingMac == mac) {
                 connectingMac = null
                 connectTimers.remove(mac)
                 val slotNo = allocator.release(mac) ?: 0
                 slots.remove(mac)
+                // 先撤掉待确认项，再 cancelFor 释放 inFlight，避免写失败回调产生迟到事件。
+                clearNam(mac)
+                clearNameQuery(mac)
                 commandQueue.cancelFor(mac)
+                // 超时也要断开底层 peripheral，否则迟到 onReady 与 GATT 配额都会留下幽灵连接。
+                onDiagnostic("CONNECT_TIMEOUT_DISCONNECT $mac token=$token")
+                transport.disconnect(mac)
                 onEvent(
                     ChannelEvent.Disconnected(
                         slotNo,
@@ -145,6 +167,11 @@ class ChannelManager(
     /** 60ms 帧尾 flush 轮询入口，由 AppContainer 的定时器驱动；同时执行空闲自动断连。 */
     fun pollIdle(nowMs: Long = clock(), idleTimeoutMs: Long? = null) {
         slots.values.forEach { it.onIdle(nowMs) }
+        // 看门狗兜底：即使写回调完全丢失，也能在节流窗口内推进全局队列。
+        if (nowMs - lastStuckCheckMs >= STUCK_CHECK_INTERVAL_MS) {
+            lastStuckCheckMs = nowMs
+            commandQueue.checkStuck(nowMs)
+        }
         val timeout = idleTimeoutMs ?: return
         if (timeout <= 0L) return
         val targets = slots.keys.filter { mac ->
@@ -161,11 +188,21 @@ class ChannelManager(
         val mac = allocator.macOf(channelNo) ?: return false
         val bytes = driver.commandBytes(command)
         lastCommand[mac] = bytes
+        retryBytes[retryKey(mac, ackCommandOf(command))] = bytes
         retryCount[mac] = 0
         commandQueue.submit(mac, bytes)
         onDiagnostic("TX CH$channelNo $mac ${String(bytes, Charsets.US_ASCII)}")
         return true
     }
+
+    /** ACK 回包里的命令名与下发枚举的对应关系；MOD 的两种模式共用 MOD 回包。 */
+    private fun ackCommandOf(command: CaliperCommand): String = when (command) {
+        CaliperCommand.MEAS -> "MEAS"
+        CaliperCommand.CLR -> "CLR"
+        CaliperCommand.MOD_MANUAL, CaliperCommand.MOD_CONTINUOUS -> "MOD"
+    }
+
+    private fun retryKey(mac: String, command: String): String = "$mac|$command"
 
     /** 对指定通道下发 NAM 名称，写入失败与回包超时都给出明确结果。 */
     fun applyNam(channelNo: Int, name: String): Boolean {
@@ -269,9 +306,10 @@ class ChannelManager(
         transport.disconnect(mac)
         val slot = allocator.release(mac) ?: 0
         slots.remove(mac)
-        commandQueue.cancelFor(mac)
         clearNam(mac)
         clearNameQuery(mac)
+        connGen.remove(mac)
+        commandQueue.cancelFor(mac)
         lastCommand.remove(mac)
         lastActivity.remove(mac)
         onEvent(ChannelEvent.Disconnected(slot, mac, reason))
@@ -299,6 +337,9 @@ class ChannelManager(
         retryTimer.cancel()
         pendingConnections.clear()
         connectingMac = null
+        // 先撤掉待确认项，再 cancelFor，避免释放 inFlight 时产生迟到事件。
+        pendingNam.clear()
+        pendingNameQuery.clear()
         val macs = slots.keys.toList()
         slots.clear()
         macs.forEach { mac ->
@@ -307,19 +348,45 @@ class ChannelManager(
             allocator.release(mac)
         }
         lastCommand.clear()
+        retryBytes.clear()
         retryCount.clear()
         lastActivity.clear()
-        pendingNam.clear()
-        pendingNameQuery.clear()
+        connGen.clear()
     }
 
     // ---- BleConnectionCallback ----
 
     override fun onReady(mac: String) {
+        // 一次性令牌：超时后仍保留到迟到 onReady 到达，以便反向断开幽灵连接。
+        val token = connGen.remove(mac) ?: run {
+            onDiagnostic("READY_NO_TOKEN $mac")
+            return
+        }
         clearConnectTimeout(mac)
+        if (connectingMac != mac) {
+            onDiagnostic("LATE_READY_DROP $mac token=$token reason=not_connecting")
+            transport.disconnect(mac)
+            clearNam(mac)
+            clearNameQuery(mac)
+            commandQueue.cancelFor(mac)
+            return
+        }
         connectingMac = null
-        val slotNo = allocator.slotOf(mac) ?: return
-        slots[mac] = ChannelSlot(driver, sinkFor(mac))
+        val slotNo = allocator.slotOf(mac)
+        if (slotNo == null) {
+            onDiagnostic("LATE_READY_DROP $mac token=$token reason=slot_released")
+            transport.disconnect(mac)
+            clearNam(mac)
+            clearNameQuery(mac)
+            commandQueue.cancelFor(mac)
+            pumpConnections()
+            return
+        }
+        slots[mac] = ChannelSlot(
+            driver = driver,
+            sink = sinkFor(mac),
+            onDiagnostic = { message -> onDiagnostic("$message mac=$mac") }
+        )
         lastActivity[mac] = clock()
         onEvent(ChannelEvent.Connected(slotNo, mac))
         pumpConnections()
@@ -337,9 +404,10 @@ class ChannelManager(
         if (connectingMac == mac) connectingMac = null
         val slotNo = allocator.release(mac) ?: 0
         slots.remove(mac)
-        commandQueue.cancelFor(mac)
         clearNam(mac)
         clearNameQuery(mac)
+        connGen.remove(mac)
+        commandQueue.cancelFor(mac)
         lastCommand.remove(mac)
         onEvent(ChannelEvent.Disconnected(slotNo, mac, reason))
         pumpConnections()
@@ -349,9 +417,10 @@ class ChannelManager(
         clearConnectTimeout(mac)
         val slotNo = allocator.release(mac) ?: 0
         slots.remove(mac)
-        commandQueue.cancelFor(mac)
         clearNam(mac)
         clearNameQuery(mac)
+        connGen.remove(mac)
+        commandQueue.cancelFor(mac)
         connectingMac = null
         onDiagnostic("CONNECT_FAIL $mac $reason")
         // 错误指向资源耗尽时下调机型上限。
@@ -380,8 +449,8 @@ class ChannelManager(
             onMeasurement(channelNo, mac, frame)
         }
 
-        override fun onWrite(bytes: ByteArray) {
-            commandQueue.submit(mac, bytes)
+        override fun onWrite(bytes: ByteArray, priority: Boolean) {
+            commandQueue.submit(mac, bytes, priority = priority)
         }
 
         override fun onNameReport(frame: CaliperFrame.NameReport) {
@@ -411,7 +480,7 @@ class ChannelManager(
             }
             onEvent(ChannelEvent.Ack(channelNo, frame.command, frame.ok))
             if (!frame.ok && frame.retryable) {
-                retry(mac, frame.command)
+                retry(mac, frame.command, retryBytes[retryKey(mac, frame.command)])
             }
         }
 
@@ -420,17 +489,20 @@ class ChannelManager(
         }
     }
 
-    /** 采集与模式指令的 ERR 回包按指数退避重试 2 次。 */
-    private fun retry(mac: String, command: String) {
+    /** 采集与模式指令的 ERR 回包按指数退避重试 2 次，重发失败命令的原始字节。 */
+    private fun retry(mac: String, command: String, commandBytes: ByteArray?) {
         val attempt = (retryCount[mac] ?: 0) + 1
         if (attempt > 2) {
             onDiagnostic("RETRY_GIVEUP $mac $command")
             return
         }
+        val bytes = commandBytes ?: lastCommand[mac] ?: run {
+            onDiagnostic("RETRY_NO_BYTES $mac $command")
+            return
+        }
         retryCount[mac] = attempt
-        val bytes = lastCommand[mac] ?: return
         val delay = 500L * (1L shl (attempt - 1))
-        onDiagnostic("RETRY $mac $command attempt=$attempt delay=${delay}ms")
+        onDiagnostic("RETRY $mac $command attempt=$attempt delay=${delay}ms bytes=${String(bytes, Charsets.US_ASCII)}")
         retryTimer.schedule(delay) {
             commandQueue.submit(mac, bytes)
         }

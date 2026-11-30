@@ -19,6 +19,7 @@ import com.guanglu.caliper.core.model.acceptedSegmentIndex
 import com.guanglu.caliper.core.model.batchConnectMessage
 import com.guanglu.caliper.core.model.channelDeviceTags
 import com.guanglu.caliper.core.model.chartHeadline
+import com.guanglu.caliper.core.model.deviceMacTail
 import com.guanglu.caliper.core.model.commandFeedback
 import com.guanglu.caliper.core.model.measurementDeviceName
 import com.guanglu.caliper.core.model.statisticsTexts
@@ -455,7 +456,7 @@ object Pages {
                 "命令目标：无在线通道，MEAS / CLR / 模式均不下发"
             } else {
                 "命令目标：${ChannelNamePolicy.displayLabel(commandNames, selected)}" +
-                    "（${c.channelSlots()[selected]?.takeLast(4) ?: "—"}）· " +
+                    "（${c.channelSlots()[selected]?.let(::deviceMacTail)?.ifEmpty { "—" } ?: "—"}）· " +
                     if (c.isContinuous(selected)) "连续" else "手动"
             }
             modeButton.text = if (c.isContinuous(selected)) "切换为手动" else "切换为连续"

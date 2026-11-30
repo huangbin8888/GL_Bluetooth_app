@@ -102,6 +102,7 @@ internal class OverLimitBeep(context: Context, private val onDiagnostic: (String
     /** 释放音频资源并取消待执行的脉冲。 */
     fun close() {
         cancelPulses()
+        handler.removeCallbacksAndMessages(null)
         generator?.release()
         generator = null
     }

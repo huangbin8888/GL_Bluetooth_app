@@ -188,8 +188,8 @@
           };
           self._handlers[slotId] = handler;
           r.ch.addEventListener("characteristicvaluechanged", handler);
-          device.removeEventListener("gattserverdisconnected", self._dropHandlers && self._dropHandlers[slotId]);
           if (!self._dropHandlers) self._dropHandlers = {};
+          device.removeEventListener("gattserverdisconnected", self._dropHandlers[slotId]);
           var drop = function () {
             self.log("CH" + slotId + " gattserverdisconnected");
             if (self.onDrop) self.onDrop(slotId, "设备断开");
@@ -217,20 +217,65 @@
       var data = new TextEncoder().encode(cmd);
       this.log("CH" + slotId + " write " + cmd);
       var ch = slot.characteristic;
-      if (ch.writeValueWithoutResponse) {
-        return ch.writeValueWithoutResponse(data).catch(function () {
-          return ch.writeValueWithResponse ? ch.writeValueWithResponse(data) : Promise.resolve();
+      var withResponse = ch.writeValueWithResponse ? function () { return ch.writeValueWithResponse(data); } : null;
+      var withoutResponse = ch.writeValueWithoutResponse ? function () { return ch.writeValueWithoutResponse(data); } : null;
+      if (!withResponse && !withoutResponse) {
+        return Promise.reject(new Error("特征值不可写"));
+      }
+      if (withoutResponse) {
+        return withoutResponse().catch(function () {
+          return withResponse ? withResponse() : Promise.reject(new Error("两种写入方式均失败"));
         });
       }
-      return ch.writeValueWithResponse(data);
+      return withResponse();
     },
 
     drop: function (slotId) {
       var slot = this.slots[slotId];
       if (!slot) return;
+      if (slot.characteristic && this._handlers && this._handlers[slotId]) {
+        try { slot.characteristic.removeEventListener("characteristicvaluechanged", this._handlers[slotId]); } catch (e) { }
+        delete this._handlers[slotId];
+      }
+      if (this._dropHandlers && this._dropHandlers[slotId]) {
+        try { slot.device.removeEventListener("gattserverdisconnected", this._dropHandlers[slotId]); } catch (e) { }
+        delete this._dropHandlers[slotId];
+      }
       try { slot.device.gatt.disconnect(); } catch (e) { }
       delete this.slots[slotId];
       this.log("CH" + slotId + " 主动断开");
+    }
+  };
+
+  /* ---------- environment / link-mode detection ----------
+     Web Bluetooth on Windows needs Win10 v1703+; Win7's last Chrome (109)
+     has no navigator.bluetooth at all. One central probe drives the UI's
+     ble / hid / demo choice so capability checks never drift apart. */
+  var Env = {
+    os: function () {
+      var ua = (root.navigator && root.navigator.userAgent) || "";
+      if (/Windows NT 10\.0/.test(ua)) return "win10+";
+      if (/Windows NT 6\.1/.test(ua)) return "win7";
+      if (/Windows NT 6\.[23]/.test(ua)) return "win8";
+      if (/Android/i.test(ua)) return "android";
+      if (/CrOS/.test(ua)) return "chromebook";
+      if (/Mac OS X/i.test(ua)) return "mac";
+      return "unknown";
+    },
+    bleAvailable: function () { return BLE.supported() && BLE.secure(); },
+    keyboardAvailable: function () { return !!(root.document && root.document.addEventListener); },
+    recommend: function () {
+      /* ble: real GATT link. hid: caliper paired as keyboard (any OS, incl Win7).
+         demo: no keyboard API at all — only injected frames. */
+      if (this.bleAvailable()) return "ble";
+      if (this.keyboardAvailable()) return "hid";
+      return "demo";
+    },
+    reason: function () {
+      if (this.bleAvailable()) return "Web Bluetooth 可用 · 走真实 BLE 连接";
+      if (this.os() === "win7") return "Win7 无 Web Bluetooth · 自动降级 HID 键盘录入";
+      if (!BLE.secure()) return "非安全上下文（需 https 或 localhost）· 降级 HID 键盘录入";
+      return "当前浏览器不支持 Web Bluetooth · 降级 HID 键盘录入";
     }
   };
 
@@ -286,5 +331,5 @@
     }
   };
 
-  root.GLRuntime = { Store: Store, BLE: BLE, Wake: Wake, download: download, downloadCsv: downloadCsv, downloadPng: downloadPng };
+  root.GLRuntime = { Store: Store, BLE: BLE, Env: Env, Wake: Wake, download: download, downloadCsv: downloadCsv, downloadPng: downloadPng };
 })(typeof globalThis !== "undefined" ? globalThis : this);
