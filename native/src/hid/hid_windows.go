@@ -312,8 +312,15 @@ func (c *Capture) handleKey(vk uint32, flags uint32) {
 func vkToChar(vk uint32, flags uint32) string {
 	ks, _, _ := procGetKeyState.Call(uintptr(vkShift))
 	shift := (flags&1 != 0) || (ks&0x8000 != 0)
-	// main digits
+	// main digits. NOTE: on a US layout Shift+2 is "@" (used by the 711-503
+	// receiver's hid_device_tag format "@XXXXXX@value"). The numeric branch
+	// used to ignore shift, so every "@" reached the buffer as "2" and the
+	// whole tagged token parsed to a bogus reading. Keep the shift check here
+	// so both the legacy hook and Raw Input paths restore the same character.
 	if vk >= 0x30 && vk <= 0x39 {
+		if shift && vk == 0x32 {
+			return "@"
+		}
 		return string(rune('0' + (vk - 0x30)))
 	}
 	// letters A-Z

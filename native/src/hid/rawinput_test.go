@@ -4,6 +4,7 @@ package hid
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,6 +36,38 @@ func TestNormalizeFingerprint(t *testing.T) {
 		if got := NormalizeFingerprint(c.in); got != c.want {
 			t.Errorf("NormalizeFingerprint(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+// TestVkToCharShiftTwoIsAt guards the 711-503 hid_device_tag transmission:
+// the "@" in "@XXXXXX@value" is typed as Shift+2 on a US layout. The numeric
+// branch used to ignore shift and emitted "2", turning a tagged reading into
+// "21234FF20.02" -> 21234mm. Both the legacy hook and Raw Input share vkToChar,
+// so restoring "@" here fixes both paths.
+func TestVkToCharShiftTwoIsAt(t *testing.T) {
+	const key2 uint32 = 0x32
+	if got := vkToChar(key2, 1); got != "@" { // flags&1 = shift held
+		t.Errorf("vkToChar('2', shift) = %q, want '@'", got)
+	}
+	if got := vkToChar(key2, 0); got != "2" {
+		t.Errorf("vkToChar('2', no shift) = %q, want '2'", got)
+	}
+	// A full tagged token assembled through vkToChar must carry real "@"s.
+	var b strings.Builder
+	for _, r := range "@1234FF@0.02" {
+		switch {
+		case r == '@':
+			b.WriteString(vkToChar(key2, 1))
+		case r >= '0' && r <= '9':
+			b.WriteString(vkToChar(uint32(r), 0))
+		case r == '.':
+			b.WriteString(vkToChar(0xBE, 0)) // '.' key is VK_OEM_PERIOD
+		default: // uppercase letter, shift held
+			b.WriteString(vkToChar(uint32(r), 1))
+		}
+	}
+	if got := b.String(); got != "@1234FF@0.02" {
+		t.Errorf("assembled tag = %q, want '@1234FF@0.02'", got)
 	}
 }
 

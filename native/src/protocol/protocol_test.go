@@ -151,6 +151,29 @@ func TestHidSplitAndToFrame(t *testing.T) {
 	}
 }
 
+func TestHidToFrameDeviceTag(t *testing.T) {
+	// 711-503's hid_device_tag mode transmits "@<MAC6>@<value>". The tag is
+	// identity metadata, not part of the measurement: only the value after the
+	// second @ must be parsed. Before this guard the loose fallback read the
+	// MAC digits (1234 -> 1234mm, A1B2C3 -> 1mm), silently corrupting data.
+	for _, tc := range []struct{ in, want string }{
+		{"@1234FF@0.02", "DAT0:m+0.02"},   // spec example
+		{"@A1B2C3@12.34", "DAT0:m+12.34"}, // hex letters in MAC
+		{"@1234ff@0.02", "DAT0:m+0.02"},   // lowercase MAC
+		{"@1234FF@0.02 mm", "DAT0:m+0.02"},
+		{"@1234FF@-1.2 inch", "DAT0:i-1.2"},
+		{"@1234FF@12,34", "DAT0:m+12.34"}, // comma decimal after tag
+		{"@A0B1C2@W 5.6", "DAT0:m+5.6"},   // status text after tag
+		{"@NOTHEX@1.5", "DAT0:m+1.5"},     // non-hex tag: not a tag -> loose parse of whole number
+		{"@1234FF@", ""},                  // tag with no value -> nothing
+		{"0.02", "DAT0:m+0.02"},           // tag off (default) unchanged
+	} {
+		if f := HidToFrame(tc.in); f != tc.want {
+			t.Errorf("HidToFrame(%q) = %q, want %q", tc.in, f, tc.want)
+		}
+	}
+}
+
 func TestValidateNam(t *testing.T) {
 	if ok, _, _ := ValidateNam(NamePrefix + "Caliper01"); !ok {
 		t.Error("valid NAM rejected")

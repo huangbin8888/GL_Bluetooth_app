@@ -56,6 +56,11 @@ var (
 	datHeadRe   = regexp.MustCompile(`DAT[01]:`)
 	namSuffixRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	hidTokenRe  = regexp.MustCompile(`\A([+-]?)(\d+([.,]\d+)?)\s*(mm|inch|in|m|i)?\z`)
+	// 711-503 receiver's hid_device_tag transmission format wraps every
+	// reading as "@<MAC last 3 bytes in hex>@<value>", e.g. @1234FF@0.02.
+	// Strip this prefix before numeric parsing; otherwise the loose fallback
+	// would grab the first digits of the MAC (1234) as the measurement.
+	hidDeviceTagRe = regexp.MustCompile(`\A@[0-9A-Fa-f]{6}@`)
 	// Loose fallback for calipers that wrap the value in status text/brackets
 	// or use a comma decimal separator. Strict match above is tried first.
 	hidLooseNumRe  = regexp.MustCompile(`([+-]?\d+(?:[.,]\d+)?)`)
@@ -845,6 +850,16 @@ func HidToFrame(token string) string {
 	s := strings.TrimSpace(token)
 	if s == "" {
 		return ""
+	}
+	// 711-503 hid_device_tag mode transmits "@<MAC6>@<value>". Remove the
+	// device tag so only the reading is parsed; the MAC is identity metadata,
+	// not part of the value. Accept only the exact 6-hex-digit tag shape so a
+	// plain numeric reading can never be mistaken for a tagged frame.
+	if loc := hidDeviceTagRe.FindStringIndex(s); loc != nil {
+		s = strings.TrimSpace(s[loc[1]:])
+		if s == "" {
+			return ""
+		}
 	}
 	var num, unit, sign string
 	if m := hidTokenRe.FindStringSubmatch(s); m != nil {
